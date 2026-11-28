@@ -1,0 +1,36 @@
+#!/bin/bash
+# Lanzador de Jarvis.
+#   jarvis              → Jarvis en primer plano en esta terminal (pausa el servicio de fondo mientras tanto)
+#   jarvis despierta    → despertarlo cuando se ha apagado solo (también sirve para el atajo de Siri)
+#   jarvis start|stop   → instalar y arrancar / parar el servicio de fondo (arranca solo al iniciar sesión)
+#   jarvis status       → ¿está corriendo?
+#   jarvis log          → seguir el registro del servicio
+#   jarvis --texto "…"  → una orden escrita, sin micrófono
+export PATH="$HOME/.local/bin:$HOME/.local/node/bin:$PATH"
+cd "$HOME/jarvis" || exit 1
+ETIQUETA="com.jarvis.asistente"
+PLIST="$HOME/Library/LaunchAgents/$ETIQUETA.plist"
+PY="$HOME/jarvis/.venv/bin/python"
+DESPIERTO="$HOME/jarvis/state/despierto"
+UID_="$(id -u)"
+cargado() { launchctl print "gui/$UID_/$ETIQUETA" >/dev/null 2>&1; }
+vivo() { pgrep -qf "$HOME/jarvis/jarvis.py"; }
+case "${1:-}" in
+  start)  mkdir -p "$HOME/jarvis/state"; touch "$DESPIERTO"
+          cargado || launchctl bootstrap "gui/$UID_" "$PLIST"
+          vivo || launchctl kickstart "gui/$UID_/$ETIQUETA"
+          echo "Jarvis en marcha en segundo plano (registro: jarvis log)";;
+  despierta|wake)
+          mkdir -p "$HOME/jarvis/state"; touch "$DESPIERTO"
+          cargado || launchctl bootstrap "gui/$UID_" "$PLIST"
+          if vivo; then echo "Jarvis ya estaba despierto"; else launchctl kickstart "gui/$UID_/$ETIQUETA"; echo "Jarvis despierto"; fi;;
+  stop)   rm -f "$DESPIERTO"; launchctl bootout "gui/$UID_/$ETIQUETA" 2>/dev/null; echo "Jarvis parado";;
+  status) if vivo; then echo "Jarvis despierto y escuchando"; elif cargado; then echo "Jarvis en reposo (despiértalo con: jarvis despierta)"; else echo "Jarvis no está instalado como servicio (jarvis start)"; fi;;
+  log)    tail -n 40 -f "$HOME/jarvis/state/jarvis.log";;
+  "")     if cargado; then
+            launchctl bootout "gui/$UID_/$ETIQUETA" 2>/dev/null
+            trap 'launchctl bootstrap "gui/$UID_" "$PLIST" 2>/dev/null; echo; echo "Servicio de fondo reanudado"' EXIT
+          fi
+          "$PY" "$HOME/jarvis/jarvis.py";;
+  *)      exec "$PY" "$HOME/jarvis/jarvis.py" "$@";;
+esac

@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash",
+      "Read", "Edit", "Write", "Glob", "Grep", "NotebookEdit",
+      "WebSearch", "WebFetch",
+      "Skill", "Agent", "Task", "TodoWrite",
+      "mcp__claude_ai_Gmail",
+      "mcp__claude_ai_Google_Calendar",
+      "mcp__claude_ai_Google_Drive",
+      "mcp__claude_ai_Claude_Docs",
+      "mcp__claude_ai_Canva",
+      "mcp__nexlev"
+    ],
+    "deny": [
+      "Bash(rm -rf:*)", "Bash(rm -r:*)", "Bash(sudo:*)", "Bash(diskutil:*)",
+      "Bash(shutdown:*)", "Bash(reboot:*)", "Bash(mkfs:*)", "Bash(dd:*)",
+      "Bash(git push --force:*)", "Bash(launchctl unload:*)", "Bash(launchctl bootout:*)", "Bash(killall:*)"
+    ]
+  }
+}

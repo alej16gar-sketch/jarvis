@@ -1,0 +1,14 @@
+# entorno y cachés
+.venv/
+__pycache__/
+*.pyc
+
+# datos privados de cada usuario (conversaciones, sesión, registro)
+state/
+salidas/
+.env
+
+# audio temporal
+*.mp3
+*.wav
+.DS_Store
