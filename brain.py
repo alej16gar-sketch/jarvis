@@ -68,6 +68,17 @@ def _contexto():
     return "; ".join(partes)
 
 
+def _instrucciones():
+    """system-prompt.md + system-prompt.local.md (lo propio de este usuario, que no se sube a git)."""
+    base, local = AQUI / "system-prompt.md", AQUI / "system-prompt.local.md"
+    if not local.exists():
+        return base
+    ESTADO.mkdir(exist_ok=True)
+    junto = ESTADO / "system-prompt.completo.md"
+    junto.write_text(base.read_text().rstrip() + "\n\n" + local.read_text())
+    return junto
+
+
 class Proceso:
     """Un `claude -p` en modo stream-json que se queda vivo entre órdenes."""
 
@@ -75,7 +86,7 @@ class Proceso:
         cmd = [_claude(), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                "--model", modelo, "--effort", ESFUERZO,
                "--settings", str(AQUI / "settings.json"),
-               "--append-system-prompt-file", str(AQUI / "system-prompt.md")]
+               "--append-system-prompt-file", str(_instrucciones())]
         if os.environ.get("JARVIS_SIN_LIMITES") == "1":
             cmd.append("--dangerously-skip-permissions")
         if reanudar:

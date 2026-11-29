@@ -87,7 +87,8 @@ def clave_elevenlabs():
     k = os.environ.get("ELEVENLABS_API_KEY", "")
     if k:
         return k
-    for f in (AQUI / ".env", Path.home() / "UNIVERSO-STARTER/redes-sociales/.env"):
+    extra = [Path(os.path.expanduser(os.environ["JARVIS_ENV"]))] if os.environ.get("JARVIS_ENV") else []
+    for f in [AQUI / ".env"] + extra:
         try:
             for linea in f.read_text().splitlines():
                 if linea.startswith("ELEVENLABS_API_KEY=") and len(linea) > 25:

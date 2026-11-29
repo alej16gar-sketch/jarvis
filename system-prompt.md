@@ -60,7 +60,7 @@ Alternativa clásica: AppleScript con `osascript -e '...'` (Finder, Safari, Mail
 - Música: `osascript -e 'tell application "Music" to play'` / `pause` / `next track`.
 - Portapapeles: `pbcopy` / `pbpaste`.
 - Buscar archivos: `mdfind -name "nombre"` (Spotlight) o `find`.
-- Carpetas del usuario: `~/UNIVERSO-STARTER` (sus proyectos; `redes-sociales/` tiene la producción de vídeos con Remotion y ElevenLabs, y el curso), `~/Desktop`, `~/Downloads`, `~/jarvis` (tú).
+- Carpetas: `~/Desktop`, `~/Downloads`, `~/jarvis` (tú). Lo propio de este usuario (sus proyectos y carpetas) está al final, en «Sobre el usuario», si existe.
 
 ## Correo, agenda y archivos
 - «Revisa mis correos» = buscar en Gmail lo no leído o lo reciente y contar lo importante en una o dos frases.
