@@ -9,10 +9,15 @@
   ui.py escribir "texto" [--en "Campo"] [App]  → escribe en el campo indicado (o en el que tiene el foco)
   ui.py menu "Archivo > Nuevo" [App]      → ejecuta una opción de la barra de menús
   ui.py foco "Nombre" [App]               → da el foco a un elemento
+  ui.py esperar "Texto" [App]             → espera a que aparezca un elemento o texto (p. ej. tras abrir algo)
+
+pulsar, escribir, foco y esperar ESPERAN solos hasta 6 s a que el elemento aparezca (cambia con --espera N):
+no hace falta poner `sleep` antes. Encadena: `open -a Spotify && ui.py pulsar "Buscar" Spotify`.
 
 El nombre de la app es el que aparece en el Dock (WhatsApp, Safari, "Google Chrome", Spotify…). Necesita el permiso de
 Accesibilidad para python. Si una app sale sin elementos, está pensada para ratón: usa pantalla.py + raton.py.
 """
+import re
 import subprocess
 import sys
 import time
@@ -85,7 +90,8 @@ def pid_de(app=None):
         sys.exit(f"No encuentro la app «{app}» abierta. Ábrela con: open -a \"{app}\"")
     asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
     info = subprocess.run(["lsappinfo", "info", "-only", "pid", asn], capture_output=True, text=True).stdout
-    return int("".join(c for c in info.split("=")[-1] if c.isdigit()) or 0)
+    m = re.search(r"pid\s*=\s*(\d+)", info)
+    return int(m.group(1)) if m else 0
 
 
 def elemento_app(app=None):
@@ -145,6 +151,26 @@ def buscar(elementos, consulta):
     return parciales[0]
 
 
+ESPERA_S = 6.0  # cuánto espera pulsar/escribir/foco/esperar a que aparezca el elemento (--espera N)
+
+
+def buscar_esperando(app, consulta, roles=None, espera=None):
+    """Como buscar(), pero si el elemento aún no está (la app está cargando) lo reintenta hasta `espera` segundos.
+    Así no hacen falta `sleep` fijos: en cuanto aparece, se pulsa."""
+    roles = roles or INTERACTIVOS
+    fin = time.time() + (ESPERA_S if espera is None else espera)
+    ultimo = None
+    while True:
+        try:
+            w = ventana_activa(elemento_app(app))
+            return buscar(recorrer(w, roles, limite=400 if roles is INTERACTIVOS else 1500), consulta)
+        except SystemExit as e:
+            ultimo = e
+        if time.time() >= fin:
+            raise ultimo
+        time.sleep(0.2)
+
+
 def clic_centro(el):
     pos, tam = punto(attr(el, kAXPositionAttribute)), tamano(attr(el, kAXSizeAttribute))
     if not pos or not tam:
@@ -179,9 +205,12 @@ def traer_al_frente(app):
         return
     subprocess.run(["open", "-a", app])
     for _ in range(30):
-        if normal(app) in normal(app_delante()) or normal(app_delante()) in normal(app):
-            time.sleep(0.3)
-            return
+        try:
+            if pid_de(app) == pid_de(None):  # comparar por PID: el nombre en pantalla puede estar traducido (Calculator → Calculadora)
+                time.sleep(0.3)
+                return
+        except SystemExit:
+            pass
         time.sleep(0.2)
     sys.exit(f"No he conseguido poner «{app}» en primer plano (delante está {app_delante()!r}). No escribo nada para no teclear en la app equivocada.")
 
@@ -212,10 +241,14 @@ def cmd_leer(app):
             print(linea)
 
 
+def cmd_esperar(consulta, app):
+    el, role, nombre = buscar_esperando(app, consulta, roles=INTERACTIVOS | TEXTO)
+    print(f"Ya está: {describir(el, role, nombre)}")
+
+
 def cmd_pulsar(consulta, app):
     traer_al_frente(app)
-    w = ventana_activa(elemento_app(app))
-    el, role, nombre = buscar(recorrer(w, INTERACTIVOS), consulta)
+    el, role, nombre = buscar_esperando(app, consulta)
     err = AXUIElementPerformAction(el, kAXPressAction)
     como = "AXPress"
     if err != 0:
@@ -227,8 +260,7 @@ def cmd_pulsar(consulta, app):
 
 def cmd_foco(consulta, app):
     traer_al_frente(app)
-    w = ventana_activa(elemento_app(app))
-    el, role, nombre = buscar(recorrer(w, INTERACTIVOS), consulta)
+    el, role, nombre = buscar_esperando(app, consulta)
     if AXUIElementSetAttributeValue(el, kAXFocusedAttribute, True) != 0:
         clic_centro(el)
     print(f"Foco en {role[2:]} {nombre!r}.")
@@ -238,8 +270,7 @@ def cmd_escribir(texto, campo, app):
     traer_al_frente(app)
     app_el = elemento_app(app)
     if campo:
-        w = ventana_activa(app_el)
-        el, role, nombre = buscar(recorrer(w, INTERACTIVOS), campo)
+        el, role, nombre = buscar_esperando(app, campo)
         if AXUIElementSetAttributeValue(el, kAXFocusedAttribute, True) != 0:
             clic_centro(el)
         time.sleep(0.2)
@@ -269,8 +300,13 @@ def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
         return
+    global ESPERA_S
     orden, resto = argv[0], argv[1:]
     app = None
+    if "--espera" in resto:
+        i = resto.index("--espera")
+        ESPERA_S = float(resto[i + 1])
+        resto = resto[:i] + resto[i + 2:]
     if "--en" in resto:
         i = resto.index("--en")
         campo = resto[i + 1]
@@ -285,6 +321,8 @@ def main(argv):
         cmd_leer(resto[0] if resto else None)
     elif orden == "pulsar":
         cmd_pulsar(resto[0], resto[1] if len(resto) > 1 else None)
+    elif orden == "esperar":
+        cmd_esperar(resto[0], resto[1] if len(resto) > 1 else None)
     elif orden == "foco":
         cmd_foco(resto[0], resto[1] if len(resto) > 1 else None)
     elif orden == "escribir":

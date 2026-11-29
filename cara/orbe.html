@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body { -webkit-user-select: none; user-select: none; cursor: default; }
+  canvas { width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+// Orbe de Jarvis. Estados: reposo, escuchando (late con tu voz), pensando (las nubes giran y cambian de tono),
+// hablando (se mueve con la voz de Jarvis). Python llama a window.jarvis({e: ...}).
+
+const canvas = document.getElementById("c");
+const gl = canvas.getContext("webgl", { premultipliedAlpha: true, alpha: true, antialias: true });
+
+const VERT = `attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
+const FRAG = `
+precision highp float;
+uniform vec2 res;
+uniform float t;       // tiempo (s)
+uniform float level;   // 0..1 energía de voz (tuya o suya)
+uniform float think;   // 0..1 cuánto está pensando
+uniform float radius;  // radio en unidades de pantalla
+uniform float vis;     // 0..1 visibilidad
+
+// Ruido simplex 3D (Ashima Arts, licencia MIT)
+vec3 mod289(vec3 x){ return x - floor(x * (1.0/289.0)) * 289.0; }
+vec4 mod289(vec4 x){ return x - floor(x * (1.0/289.0)) * 289.0; }
+vec4 permute(vec4 x){ return mod289(((x*34.0)+10.0)*x); }
+vec4 taylorInvSqrt(vec4 r){ return 1.79284291400159 - 0.85373472095314 * r; }
+float snoise(vec3 v){
+  const vec2 C = vec2(1.0/6.0, 1.0/3.0);
+  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+  vec3 i = floor(v + dot(v, C.yyy));
+  vec3 x0 = v - i + dot(i, C.xxx);
+  vec3 g = step(x0.yzx, x0.xyz);
+  vec3 l = 1.0 - g;
+  vec3 i1 = min(g.xyz, l.zxy);
+  vec3 i2 = max(g.xyz, l.zxy);
+  vec3 x1 = x0 - i1 + C.xxx;
+  vec3 x2 = x0 - i2 + C.yyy;
+  vec3 x3 = x0 - D.yyy;
+  i = mod289(i);
+  vec4 p = permute(permute(permute(i.z + vec4(0.0, i1.z, i2.z, 1.0)) + i.y + vec4(0.0, i1.y, i2.y, 1.0)) + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+  float n_ = 0.142857142857;
+  vec3 ns = n_ * D.wyz - D.xzx;
+  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+  vec4 x_ = floor(j * ns.z);
+  vec4 y_ = floor(j - 7.0 * x_);
+  vec4 x = x_ * ns.x + ns.yyyy;
+  vec4 y = y_ * ns.x + ns.yyyy;
+  vec4 h = 1.0 - abs(x) - abs(y);
+  vec4 b0 = vec4(x.xy, y.xy);
+  vec4 b1 = vec4(x.zw, y.zw);
+  vec4 s0 = floor(b0)*2.0 + 1.0;
+  vec4 s1 = floor(b1)*2.0 + 1.0;
+  vec4 sh = -step(h, vec4(0.0));
+  vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy;
+  vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww;
+  vec3 p0 = vec3(a0.xy, h.x);
+  vec3 p1 = vec3(a0.zw, h.y);
+  vec3 p2 = vec3(a1.xy, h.z);
+  vec3 p3 = vec3(a1.zw, h.w);
+  vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2,p2), dot(p3,p3)));
+  p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+  vec4 m = max(0.5 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+  m = m * m;
+  return 105.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
+}
+float fbm(vec3 p){
+  float f = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { f += a * snoise(p); p = p * 2.02 + vec3(1.7, 9.2, 4.1); a *= 0.5; }
+  return f;
+}
+
+void main(){
+  vec2 uv = (gl_FragCoord.xy - 0.5 * res) / min(res.x, res.y);
+  float d = length(uv);
+  float ang = atan(uv.y, uv.x);
+
+  // Borde casi redondo: solo respira un poco con la voz
+  float wob = (0.004 + 0.012 * level) * snoise(vec3(cos(ang) * 1.2, sin(ang) * 1.2, t * (0.6 + 1.2 * level)));
+  float rr = radius * (1.0 + wob);
+  float inside = smoothstep(rr, rr - 2.0 / min(res.x, res.y), d);
+
+  vec2 p = uv / rr;
+  float z = sqrt(max(0.0, 1.0 - dot(p, p)));
+  vec3 n = vec3(p, z);
+
+  // Nubes grandes y suaves con deformación del dominio (remolinos lentos)
+  float s = 0.08 + 0.45 * think + 0.30 * level;
+  vec3 base = n * 0.85;
+  vec3 warp = vec3(snoise(base + vec3(0.0, 0.0, t * s)),
+                   snoise(base + vec3(3.1, 1.7, t * s * 0.9)),
+                   snoise(base + vec3(7.3, 4.2, t * s * 1.1)));
+  vec3 q = base + 0.55 * warp;
+  float c1 = snoise(q * 1.1 + vec3(0.0, t * s * 0.6, 0.0)) * 0.7 + snoise(q * 2.2) * 0.3;
+  float c2 = snoise(q * 1.6 + vec3(5.2, -t * s * 0.5, 1.3));
+
+  vec3 white = vec3(0.97, 0.99, 1.00);
+  vec3 pale  = mix(vec3(0.66, 0.85, 1.00), vec3(0.80, 0.80, 1.00), think);
+  vec3 mid   = mix(vec3(0.24, 0.56, 0.99), vec3(0.45, 0.48, 0.98), think);
+  vec3 deep  = mix(vec3(0.07, 0.32, 0.88), vec3(0.26, 0.24, 0.85), think);
+
+  vec3 col = mix(mid, pale, smoothstep(-0.55, 0.55, c1));
+  col = mix(col, white, smoothstep(0.15, 0.85, c2) * (0.70 + 0.25 * level));
+  // más profundo abajo, más claro arriba
+  col = mix(col, deep, smoothstep(0.15, -0.95, n.y) * 0.55);
+  col = mix(col, white, smoothstep(0.35, 1.0, n.y) * 0.25);
+
+  // volumen suave y borde luminoso
+  col *= 0.88 + 0.16 * z;
+  float fres = pow(1.0 - z, 3.0);
+  col = mix(col, vec3(0.85, 0.93, 1.00), fres * 0.45);
+
+  // halo
+  float glow = exp(-max(d - rr, 0.0) * (34.0 - 14.0 * level)) * (0.12 + 0.45 * level + 0.10 * think) * (1.0 - inside);
+  vec3 gcol = mix(mid, white, 0.35) * glow;
+
+  float alpha = clamp(inside + glow * 0.85, 0.0, 1.0) * vis;
+  gl_FragColor = vec4((col * inside + gcol) * vis, alpha);
+}`;
+
+function compilar(tipo, src) {
+  const s = gl.createShader(tipo);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compilar(gl.VERTEX_SHADER, VERT));
+gl.attachShader(prog, compilar(gl.FRAGMENT_SHADER, FRAG));
+gl.linkProgram(prog);
+gl.useProgram(prog);
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(prog, "p");
+gl.enableVertexAttribArray(loc);
+gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+const U = {};
+for (const k of ["res", "t", "level", "think", "radius", "vis"]) U[k] = gl.getUniformLocation(prog, k);
+gl.enable(gl.BLEND);
+gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+// ---------- estado ----------
+const S = {
+  modo: "reposo",
+  visTarget: 0, vis: 0,
+  level: 0, levelTarget: 0,
+  think: 0,
+  radius: 0.30,
+  env: null, envFps: 30, envStart: 0,
+  ultimoNivel: 0,
+};
+
+window.jarvis = function (m) {
+  if (typeof m === "string") m = JSON.parse(m);
+  switch (m.e) {
+    case "escuchando":
+      S.modo = "escuchando"; S.visTarget = 1; S.env = null; break;
+    case "nivel":
+      S.levelTarget = Math.max(0, Math.min(1, m.v)); S.ultimoNivel = performance.now(); break;
+    case "pensando":
+      S.modo = "pensando"; S.visTarget = 1; S.levelTarget = 0; S.env = null; break;
+    case "hablando":
+      S.modo = "hablando"; S.visTarget = 1;
+      S.env = m.env || null; S.envFps = m.fps || 30; S.envStart = performance.now(); break;
+    case "fin_habla":
+      S.env = null; S.levelTarget = 0;
+      if (S.modo === "hablando") S.modo = m.siguiente || "reposo";
+      break;
+    case "reposo":
+      S.modo = "reposo"; S.visTarget = m.visible ? 0.55 : 0; S.levelTarget = 0; S.env = null; break;
+    case "ocultar":
+      S.modo = "reposo"; S.visTarget = 0; S.levelTarget = 0; S.env = null; break;
+  }
+};
+
+// Clic = escuchar (como decir «Hey Jarvis»); arrastrar = mover la ventana
+let pulsado = null;
+document.addEventListener("mousedown", (ev) => { pulsado = { x: ev.screenX, y: ev.screenY, movido: false }; post({ t: "down" }); });
+document.addEventListener("mousemove", (ev) => {
+  if (!pulsado) return;
+  if (Math.abs(ev.screenX - pulsado.x) + Math.abs(ev.screenY - pulsado.y) > 4) pulsado.movido = true;
+  if (pulsado.movido) post({ t: "move" });
+});
+document.addEventListener("mouseup", () => { if (pulsado) post({ t: pulsado.movido ? "drop" : "clic" }); pulsado = null; });
+function post(o) { try { window.webkit.messageHandlers.cara.postMessage(JSON.stringify(o)); } catch (e) {} }
+
+// ---------- bucle ----------
+function suavizar(actual, objetivo, dt, kSube, kBaja) {
+  const k = objetivo > actual ? kSube : kBaja;
+  return actual + (objetivo - actual) * (1 - Math.exp(-dt * k));
+}
+let ultimo = performance.now();
+const t0 = ultimo;
+function frame(ahora) {
+  const dt = Math.min(0.05, (ahora - ultimo) / 1000);
+  ultimo = ahora;
+  const t = (ahora - t0) / 1000;
+
+  // nivel: voz de Jarvis por envolvente, o tu voz por mensajes "nivel"
+  let objetivo = S.levelTarget;
+  if (S.modo === "hablando" && S.env) {
+    const i = Math.floor(((ahora - S.envStart) / 1000) * S.envFps);
+    objetivo = i < S.env.length ? S.env[i] : 0;
+  } else if (S.modo === "escuchando" && ahora - S.ultimoNivel > 400) {
+    objetivo = 0;
+  }
+  S.level = suavizar(S.level, objetivo, dt, 22, 7);
+  S.think = suavizar(S.think, S.modo === "pensando" ? 1 : 0, dt, 3, 2);
+  S.vis = suavizar(S.vis, S.visTarget, dt, 9, 6);
+
+  // radio: respira en reposo, crece con la voz, se encoge un poco al aparecer/desaparecer
+  const respira = 1 + (S.modo === "pensando" ? 0.03 * Math.sin(t * 3.2) : 0.018 * Math.sin(t * 1.5));
+  const base = 0.30 * respira * (1 + 0.16 * S.level);
+  const objetivoR = base * (0.62 + 0.38 * S.vis);
+  S.radius = suavizar(S.radius, objetivoR, dt, 16, 16);
+
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, w, h);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.uniform2f(U.res, w, h);
+  gl.uniform1f(U.t, t);
+  gl.uniform1f(U.level, S.level);
+  gl.uniform1f(U.think, S.think);
+  gl.uniform1f(U.radius, S.radius);
+  gl.uniform1f(U.vis, S.vis);
+  if (S.vis > 0.003 || S.visTarget > 0) gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Prueba estática: ?fijo=pensando&nivel=0.5 (para capturas)
+const qs = new URLSearchParams(location.search);
+if (qs.has("fijo")) {
+  document.body.style.background = qs.get("fondo") || "#1b1d22";
+  const e = qs.get("fijo");
+  jarvis({ e, visible: true });
+  S.vis = 1; S.visTarget = 1;
+  const nv = parseFloat(qs.get("nivel") || "0");
+  S.level = nv; S.levelTarget = nv; S.ultimoNivel = 1e15;
+  if (e === "pensando") S.think = 1;
+  if (e === "hablando") { S.env = Array(100000).fill(nv); S.envStart = performance.now(); }
+}
+
+// Vista previa en un navegador normal: ?demo recorre los estados
+if (location.search.includes("demo")) {
+  document.body.style.background = "#1b1d22";
+  const pasos = [["escuchando", 2500], ["pensando", 3000], ["hablando", 3500], ["reposo", 1500]];
+  let i = 0;
+  (function siguiente() {
+    const [e, ms] = pasos[i++ % pasos.length];
+    if (e === "hablando") {
+      const env = Array.from({ length: 105 }, (_, k) => Math.max(0, Math.sin(k / 3) * 0.5 + Math.random() * 0.5));
+      jarvis({ e, env, fps: 30 });
+    } else jarvis({ e, visible: true });
+    if (e === "escuchando") {
+      const id = setInterval(() => jarvis({ e: "nivel", v: Math.random() * 0.8 }), 80);
+      setTimeout(() => clearInterval(id), ms);
+    }
+    setTimeout(siguiente, ms);
+  })();
+}
+</script>
+</body>
+</html>

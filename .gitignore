@@ -12,3 +12,12 @@ salidas/
 *.mp3
 *.wav
 .DS_Store
+
+# modelos grandes: los descarga instalar.sh
+modelos/
+
+# tonos cortos de aviso (sí van en git)
+!sonidos/*.wav
+
+# nombres propios del usuario (contactos): no se suben
+vocabulario.txt

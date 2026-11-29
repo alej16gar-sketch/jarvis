@@ -1,0 +1,5 @@
+# Copia este archivo como vocabulario.txt y añade los nombres que Jarvis debe entender bien (uno por línea):
+# contactos, artistas, sitios… Whisper los usa como pista al transcribir. vocabulario.txt no se sube a git.
+Jarvis
+Remotion
+ElevenLabs

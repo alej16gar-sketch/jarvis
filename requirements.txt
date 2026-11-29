@@ -7,3 +7,11 @@ numpy==2.5.5
 requests==2.34.2
 pyobjc-framework-Quartz==13.1
 pyobjc-framework-ApplicationServices==13.1
+pyobjc-framework-Cocoa==13.1
+pyobjc-framework-WebKit==13.1
+# voz gratis (Edge «Álvaro») y voz local de respaldo (Piper)
+edge-tts==7.4.1
+piper-tts==1.8.0
+# reconocer la voz del dueño (mivoz.py)
+kaldi-native-fbank==1.23.3
+huggingface-hub==2.5.0

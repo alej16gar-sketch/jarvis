@@ -1,7 +1,7 @@
 #!/bin/bash
 # Instalación de Jarvis en un Mac nuevo (Apple Silicon).
 # Requisitos previos: Claude Code instalado y con sesión iniciada (`claude` en el PATH)
-# y, opcional, una clave de ElevenLabs en ~/jarvis/.env (ELEVENLABS_API_KEY=...).
+# La voz (Edge «Álvaro») es gratis; ElevenLabs es opcional (ELEVENLABS_API_KEY en ~/jarvis/.env y JARVIS_TTS=elevenlabs).
 set -e
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 cd "$AQUI"
@@ -20,6 +20,13 @@ uv pip install --python .venv/bin/python -r requirements.txt
 
 # 3. Modelos de la palabra de activación
 .venv/bin/python -c "import openwakeword.utils as u; u.download_models(['hey_jarvis'])"
+
+# 3b. Modelos grandes (no van en git): huella de voz y voz local de respaldo
+mkdir -p modelos/piper sonidos
+[ -f modelos/voz.onnx ] || .venv/bin/python -c "import shutil; from huggingface_hub import hf_hub_download as d; shutil.copy(d('Wespeaker/wespeaker-voxceleb-resnet34-LM', 'voxceleb_resnet34_LM.onnx'), 'modelos/voz.onnx')"
+for e in onnx onnx.json; do
+  [ -f "modelos/piper/es_ES-davefx-medium.$e" ] || curl -sL -o "modelos/piper/es_ES-davefx-medium.$e" "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_ES/davefx/medium/es_ES-davefx-medium.$e"
+done
 
 # 4. Lanzador en el PATH
 mkdir -p "$HOME/.local/bin" state salidas
@@ -60,6 +67,29 @@ cat > "$PLIST" <<PL
 </dict>
 </plist>
 PL
+
+# 6. Atajo de teclado (dos toques a ⌥ derecha), siempre en marcha
+cat > "$HOME/Library/LaunchAgents/com.jarvis.tecla.plist" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jarvis.tecla</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$AQUI/.venv/bin/python</string>
+    <string>$AQUI/tecla.py</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>$AQUI/state/tecla.log</string>
+  <key>StandardErrorPath</key><string>$AQUI/state/tecla.log</string>
+</dict>
+</plist>
+PL
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.jarvis.tecla.plist" 2>/dev/null || true
 
 echo
 echo "✓ Jarvis instalado."

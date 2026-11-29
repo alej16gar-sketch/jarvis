@@ -8,6 +8,7 @@
 
 Necesita el permiso de Grabación de pantalla para el proceso que lo lanza; sin él solo sale el fondo de escritorio.
 """
+import re
 import subprocess
 import sys
 import time
@@ -27,7 +28,8 @@ def main(argv):
         # id de la ventana frontal: la primera en pantalla cuyo dueño es la app activa
         asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
         pid_txt = subprocess.run(["lsappinfo", "info", "-only", "pid", asn], capture_output=True, text=True).stdout
-        pid = int("".join(c for c in pid_txt.split("=")[-1] if c.isdigit()) or 0)
+        m = re.search(r"pid\s*=\s*(\d+)", pid_txt)
+        pid = int(m.group(1)) if m else 0
         ventanas = CG.CGWindowListCopyWindowInfo(CG.kCGWindowListOptionOnScreenOnly | CG.kCGWindowListExcludeDesktopElements, CG.kCGNullWindowID)
         for v in ventanas:
             if v.get("kCGWindowOwnerPID") == pid and v.get("kCGWindowLayer") == 0:
