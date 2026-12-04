@@ -19,7 +19,7 @@ cd ~/jarvis
 ./instalar.sh
 ```
 
-El script instala `uv`, crea el `.venv` con Python 3.12 y las dependencias, descarga el modelo de «Hey Jarvis», pone `jarvis` en el PATH y genera el servicio de launchd con tus rutas.
+El script instala `uv`, crea el `.venv` con Python 3.12 y las dependencias, descarga el modelo de «Hey Jarvis», pone `jarvis` en el PATH, genera los dos servicios de launchd (Jarvis y el atajo de teclado ⌥ derecha) con tus rutas, crea las mini apps de Siri y te importa los atajos «Jarvis», «Despierta a Jarvis» y «Apaga Jarvis» (acepta el diálogo de cada uno).
 
 Voz: por defecto la voz gratis «Álvaro» de Microsoft Edge (con internet), con Piper local de respaldo. ElevenLabs es opcional: `~/jarvis/.env` con `ELEVENLABS_API_KEY=tu_clave` y `JARVIS_TTS=elevenlabs`.
 

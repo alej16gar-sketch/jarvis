@@ -91,7 +91,24 @@ cat > "$HOME/Library/LaunchAgents/com.jarvis.tecla.plist" <<PL
 PL
 launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.jarvis.tecla.plist" 2>/dev/null || true
 
+# 7. Mini apps para Siri (~/Applications) y atajos «Jarvis», «Despierta a Jarvis» y «Apaga Jarvis»
+mkdir -p "$HOME/Applications"
+osacompile -o "$HOME/Applications/Despierta a Jarvis.app" -e 'do shell script "mkdir -p ~/jarvis/state; touch ~/jarvis/state/llamar ~/jarvis/state/despierto; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jarvis.asistente.plist 2>/dev/null; pgrep -qf \"[j]arvis/jarvis[.]py\" || launchctl kickstart gui/$(id -u)/com.jarvis.asistente; true"'
+plutil -replace CFBundleIdentifier -string com.jarvis.despierta "$HOME/Applications/Despierta a Jarvis.app/Contents/Info.plist"
+osacompile -o "$HOME/Applications/Apaga Jarvis.app" -e 'do shell script "rm -f ~/jarvis/state/despierto; /bin/launchctl kill SIGTERM gui/$(id -u)/com.jarvis.asistente >/dev/null 2>&1; true"' -e 'display notification "Jarvis apagado" with title "Jarvis"'
+plutil -replace CFBundleIdentifier -string com.jarvis.apaga "$HOME/Applications/Apaga Jarvis.app/Contents/Info.plist"
+# Los atajos de Siri: se firman y se abren; macOS pregunta «Añadir atajo» una vez por cada uno.
+mkdir -p state/atajos
+for n in "Jarvis" "Despierta a Jarvis" "Apaga Jarvis"; do
+  if ! shortcuts list 2>/dev/null | grep -qx "$n"; then
+    plutil -convert binary1 -o "state/atajos/$n-sinfirmar.shortcut" "atajos/$n.plist"
+    shortcuts sign --mode anyone -i "state/atajos/$n-sinfirmar.shortcut" -o "state/atajos/$n.shortcut" 2>/dev/null \
+      && open "state/atajos/$n.shortcut" || echo "  (no he podido firmar el atajo «$n»; créalo a mano en la app Atajos con la acción «Abrir app»)"
+  fi
+done
+
 echo
 echo "✓ Jarvis instalado."
 echo "  Arranca con:  jarvis          (primer plano)   o   jarvis start   (servicio de fondo)"
+echo "  Siri: «Oye Siri, Jarvis» te escucha al momento; «Oye Siri, despierta a Jarvis» lo arranca; «Oye Siri, apaga Jarvis»."
 echo "  La primera vez macOS pedirá permiso de micrófono; para pantalla y ratón, mira «Permisos de macOS» en el README."

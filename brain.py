@@ -33,11 +33,32 @@ TIMEOUT_S = int(os.environ.get("JARVIS_TIMEOUT", "900"))
 A_FONDO = re.compile(r"\b(a fondo|pi[eé]nsa(lo)? bien|con calma|en profundidad|con opus|usa opus|modo opus)\b", re.I)
 
 
+def _claude_de_vscode():
+    """El binario de la extensión de VS Code más reciente. La extensión se actualiza sola y borra la carpeta
+    de la versión anterior, así que un enlace fijo a ella se rompe (pasó el 1/12 con 2.1.332 → 2.1.333)."""
+    def version(p):
+        m = re.search(r"anthropic\.claude-code-([\d.]+)", str(p))
+        return tuple(int(x) for x in m.group(1).split(".") if x) if m else ()
+    candidatos = sorted((Path.home() / ".vscode/extensions").glob("anthropic.claude-code-*/resources/native-binary/claude"),
+                        key=version)
+    if not candidatos:
+        return None
+    nuevo = candidatos[-1]
+    enlace = Path.home() / ".local/bin/claude"
+    try:  # deja el enlace de ~/.local/bin apuntando a la versión nueva para la próxima vez
+        if enlace.is_symlink() and not enlace.exists():
+            enlace.unlink()
+            enlace.symlink_to(nuevo)
+    except OSError:
+        pass
+    return str(nuevo)
+
+
 def _claude():
     for c in (os.environ.get("JARVIS_CLAUDE"), Path.home() / ".local/bin/claude", "/usr/local/bin/claude", "/opt/homebrew/bin/claude"):
         if c and Path(c).exists():
             return str(c)
-    return "claude"
+    return _claude_de_vscode() or "claude"
 
 
 def _entorno():
